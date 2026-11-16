@@ -221,14 +221,14 @@ public class AuthZenResource {
         Identity identity = switch (subject.type()) {
             case USER -> {
                 UserModel user = resolveUserId(realm, subject.id());
-                yield user != null ? new UserModelIdentity(realm, user) : null;
+                yield user != null && user.isEnabled() ? new UserModelIdentity(realm, user) : null;
             }
             case CLIENT -> {
                 ClientModel subjectClient = realm.getClientByClientId(subject.id());
                 yield subjectClient != null ? new ClientModelIdentity(session, subjectClient) : null;
             }
         };
-        if (request.subject().properties() != null && !request.subject().properties().isEmpty()) {
+        if (identity != null && request.subject().properties() != null && !request.subject().properties().isEmpty()) {
             identity = withSubjectProperties(identity, request.subject().properties());
         }
         return identity;
