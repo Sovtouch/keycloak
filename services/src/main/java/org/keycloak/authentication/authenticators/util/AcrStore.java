@@ -236,6 +236,9 @@ public class AcrStore {
      * @param completedFlow top level flow which completed the authentication
      */
     public void setAuthFlowLevelAuthenticatedToCurrentRequest(AuthenticationFlowModel completedFlow) {
+        if (AuthenticatorUtil.isSSOAuthentication(authSession)) {
+            return;
+        }
         int authFlowLoa = getAuthFlowLevel(completedFlow);
         if (getLevelOfAuthenticationFromCurrentAuthentication() < authFlowLoa) {
             setLevelAuthenticatedToCurrentRequest(authFlowLoa);
