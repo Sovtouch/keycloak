@@ -21,6 +21,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class FilterUtilsTest {
 
     @Test
+    public void malformedStringCannotHideRecursiveTokensFromDepthValidation() {
+        for (String suffix : new String[]{"", "\"", "\" and userName pr"}) {
+            String filter = "\"a\\" + "(".repeat(1500) + suffix;
+            assertThrows(ScimFilterException.class, () -> FilterUtils.parseFilter(filter));
+        }
+    }
+
+    @Test
+    public void invalidLexerCharactersAreRejectedInsteadOfSilentlyRecovered() {
+        assertThrows(ScimFilterException.class, () -> FilterUtils.parseFilter("@userName pr"));
+    }
+
+    @Test
     public void testSimpleEqualityFilter() {
         ScimFilterParser.FilterContext ctx = FilterUtils.parseFilter("userName eq \"john\"");
         assertNotNull(ctx);

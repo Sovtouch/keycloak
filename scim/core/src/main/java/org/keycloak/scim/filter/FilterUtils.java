@@ -37,10 +37,16 @@ public class FilterUtils {
         CharStream charStream = CharStreams.fromString(filterExpression);
         ScimFilterLexer lexer = new ScimFilterLexer(charStream);
         CommonTokenStream tokens = new CommonTokenStream(lexer);
-        ScimFilterParser parser = new ScimFilterParser(tokens);
-
-        // Custom error listener
+        // Reject lexer errors before the parser can recover into an unbounded tree.
         ErrorListener errorListener = new ErrorListener();
+        lexer.removeErrorListeners();
+        lexer.addErrorListener(errorListener);
+        tokens.fill();
+        if (errorListener.hasErrors()) {
+            throw new ScimFilterException("Invalid filter syntax: " + String.join(", ", errorListener.getErrorMessages()));
+        }
+
+        ScimFilterParser parser = new ScimFilterParser(tokens);
         parser.removeErrorListeners();
         parser.addErrorListener(errorListener);
 
