@@ -1415,9 +1415,8 @@ public class AuthenticationManager {
         final String kcAction = authSession.getClientNote(Constants.KC_ACTION);
         final RequiredActionProviderModel firstApplicableRequiredAction =
                 getFirstApplicableRequiredAction(realm, authSession, user, kcAction, ignoredActions);
-        boolean kcActionExecution = kcAction != null && kcAction.equals(firstApplicableRequiredAction.getProviderId());
-
         if (firstApplicableRequiredAction != null) {
+            boolean kcActionExecution = kcAction != null && kcAction.equals(firstApplicableRequiredAction.getProviderId());
             return executeAction(session, authSession, firstApplicableRequiredAction, request, event, realm, user,
                     kcActionExecution, ignoredActions);
         }
