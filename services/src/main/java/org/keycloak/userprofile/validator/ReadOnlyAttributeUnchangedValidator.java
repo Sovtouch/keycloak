@@ -31,8 +31,6 @@ import org.keycloak.validate.ValidatorConfig;
 
 import org.jboss.logging.Logger;
 
-import static org.keycloak.common.util.ObjectUtil.isBlank;
-
 /**
  * Validator to check that User Profile attribute value is not changed if attribute is read-only. Expects List of
  * Strings as input.
@@ -75,14 +73,14 @@ public class ReadOnlyAttributeUnchangedValidator implements SimpleValidator {
         }
 
         UserModel user = attributeContext.getUser();
-        String existingValue = user == null ? null : user.getFirstAttribute(key);
-
-        String value = null;
-        if (!values.isEmpty()) {
-            value = values.get(0);
+        List<String> existingValues = List.of();
+        if (user != null) {
+            try (var attributeValues = user.getAttributeStream(key)) {
+                existingValues = attributeValues.toList();
+            }
         }
 
-        if (!isUnchanged(existingValue, value)) {
+        if (!isUnchanged(existingValues, values)) {
             logger.debugf("Attempt to edit denied for attribute '%s' with pattern '%s' of user '%s'", key, pattern, user == null ? "new user" : user.getFirstAttribute(UserModel.USERNAME));
             context.addError(new ValidationError(ID, key, UPDATE_READ_ONLY_ATTRIBUTES_REJECTED_MSG));
         }
@@ -90,13 +88,13 @@ public class ReadOnlyAttributeUnchangedValidator implements SimpleValidator {
         return context;
     }
 
-    private boolean isUnchanged(String existingValue, String value) {
-        if (existingValue == null && isBlank(value)) {
-            // if attribute not set to the user and value is blank/null, then pass validation
+    private boolean isUnchanged(List<String> existingValues, List<String> values) {
+        if (existingValues.isEmpty() && values.stream().allMatch(ObjectUtil::isBlank)) {
+            // Preserve the treatment of blank values for an unset attribute.
             return true;
         }
 
-        return ObjectUtil.isEqualOrBothNull(existingValue, value);
+        return existingValues.equals(values);
     }
 
 }
