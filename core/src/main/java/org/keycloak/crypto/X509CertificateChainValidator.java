@@ -19,6 +19,7 @@ package org.keycloak.crypto;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.net.URI;
 import java.security.PublicKey;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CollectionCertStoreParameters;
@@ -87,6 +88,41 @@ public final class X509CertificateChainValidator {
         } catch (Exception e) {
             throw new VerificationException(
                     "Failed to validate the x5c certificate chain against the configured trust anchors", e);
+        }
+    }
+
+    public static void validateIssuerBinding(List<String> x5c, String issuer) throws VerificationException {
+        if (issuer == null) {
+            throw new VerificationException("The issuer is required to validate the x5c certificate binding");
+        }
+
+        try {
+            URI issuerUri = new URI(issuer);
+            String issuerHost = issuerUri.getHost();
+            if (issuerHost == null) {
+                throw new VerificationException("The issuer must be an absolute URI with a host when using x5c");
+            }
+
+            X509Certificate leaf = decodeCertificateChain(x5c).get(0);
+            Collection<List<?>> subjectAlternativeNames = leaf.getSubjectAlternativeNames();
+            if (subjectAlternativeNames != null) {
+                for (List<?> name : subjectAlternativeNames) {
+                    if (name.size() != 2 || !(name.get(0) instanceof Integer) || !(name.get(1) instanceof String)) {
+                        continue;
+                    }
+                    int type = (Integer) name.get(0);
+                    String value = (String) name.get(1);
+                    if ((type == 2 && issuerHost.equalsIgnoreCase(value))
+                            || (type == 6 && issuerUri.equals(new URI(value)))) {
+                        return;
+                    }
+                }
+            }
+            throw new VerificationException("The x5c leaf certificate is not bound to the issuer " + issuer);
+        } catch (VerificationException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new VerificationException("Failed to validate the issuer binding of the x5c leaf certificate", e);
         }
     }
 

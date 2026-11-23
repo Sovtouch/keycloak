@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 import org.keycloak.OID4VCConstants;
 import org.keycloak.common.VerificationException;
 import org.keycloak.crypto.SignatureVerifierContext;
+import org.keycloak.crypto.X509CertificateChainValidator;
 import org.keycloak.jose.jwk.JWK;
 import org.keycloak.jose.jws.JWSHeader;
 import org.keycloak.models.KeycloakSession;
@@ -70,6 +71,7 @@ public class TrustMaterialSdJwtIssuerResolver implements TrustedSdJwtIssuerResol
                 header.getX5c(),
                 header.getRawAlgorithm());
         if (leafKey != null) {
+            X509CertificateChainValidator.validateIssuerBinding(header.getX5c(), request.getIssuer());
             return new StaticTrustedSdJwtIssuer(List.of(JwkParsingUtils.convertJwkToVerifierContext(leafKey)));
         }
 
