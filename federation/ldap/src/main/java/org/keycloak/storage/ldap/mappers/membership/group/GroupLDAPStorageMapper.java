@@ -378,9 +378,14 @@ public class GroupLDAPStorageMapper extends AbstractLDAPStorageMapper implements
         String groupName = ldapGroup.getAttributeAsString(groupNameAttr);
 
         if (config.isPreserveGroupsInheritance()) {
-            // Override if better effectivity or different algorithm is needed
-            return getAllKcGroups(realm, parent)
-                    .filter(group -> Objects.equals(group.getName(), groupName)).findFirst().orElse(null);
+            List<GroupModel> matchingGroups = getAllKcGroups(realm, parent)
+                    .filter(group -> Objects.equals(group.getName(), groupName))
+                    .limit(2)
+                    .collect(Collectors.toList());
+            if (matchingGroups.size() > 1) {
+                throw new ModelException("Multiple Keycloak groups match the LDAP group name '" + groupName + "'");
+            }
+            return matchingGroups.stream().findFirst().orElse(null);
         } else {
             // Without preserved inheritance, it's always at groups path
             return getSession().groups().getGroupByName(realm, parent, groupName);
@@ -596,6 +601,15 @@ public class GroupLDAPStorageMapper extends AbstractLDAPStorageMapper implements
 
     public void addGroupMappingInLDAP(RealmModel realm, GroupModel kcGroup, LDAPObject ldapUser) {
         String groupName = kcGroup.getName();
+        if (config.isPreserveGroupsInheritance()) {
+            boolean ambiguous = getAllKcGroups(realm, getKcGroupsPathGroup(realm))
+                    .filter(group -> Objects.equals(group.getName(), groupName))
+                    .limit(2)
+                    .count() > 1;
+            if (ambiguous) {
+                throw new ModelException("Cannot map the ambiguous Keycloak group name '" + groupName + "' to LDAP");
+            }
+        }
         LDAPObject ldapGroup = loadLDAPGroupByName(groupName);
 
         if (ldapGroup == null) {
@@ -718,7 +732,8 @@ public class GroupLDAPStorageMapper extends AbstractLDAPStorageMapper implements
         @Override
         public Stream<GroupModel> getGroupsStream() {
             Stream<GroupModel> ldapGroupMappings = getLDAPGroupMappingsConverted();
-            if (config.isTopLevelGroupsPath() && config.getMode() == LDAPGroupMapperMode.LDAP_ONLY) {
+            if (config.isTopLevelGroupsPath() && config.isPreserveGroupsInheritance()
+                    && config.getMode() == LDAPGroupMapperMode.LDAP_ONLY) {
                 // Use just group mappings from LDAP
                 return ldapGroupMappings;
             } else {
@@ -827,7 +842,7 @@ public class GroupLDAPStorageMapper extends AbstractLDAPStorageMapper implements
             return false; // always skip organization groups as those are internal groups.
         }
         if (config.isTopLevelGroupsPath()) {
-            return true; // any group is in the path of the top level path.
+            return config.isPreserveGroupsInheritance() || group.getParent() == null;
         }
         GroupModel groupPathGroup = KeycloakModelUtils.findGroupByPath(getSession(), realm, config.getGroupsPath());
         if (groupPathGroup != null) {
