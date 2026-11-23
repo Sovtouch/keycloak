@@ -16,6 +16,8 @@
  */
 package org.keycloak.services.resources.admin;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.security.cert.X509Certificate;
 import java.util.Arrays;
@@ -79,6 +81,7 @@ import org.keycloak.models.ModelException;
 import org.keycloak.models.ModelIllegalStateException;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.RequiredActionProviderModel;
+import org.keycloak.models.RoleModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.UserSessionModel;
 import org.keycloak.models.utils.KeycloakModelUtils;
@@ -95,8 +98,10 @@ import org.keycloak.representations.idm.ComponentRepresentation;
 import org.keycloak.representations.idm.EventRepresentation;
 import org.keycloak.representations.idm.GroupRepresentation;
 import org.keycloak.representations.idm.ManagementPermissionReference;
+import org.keycloak.representations.idm.PartialImportRepresentation;
 import org.keycloak.representations.idm.RealmEventsConfigRepresentation;
 import org.keycloak.representations.idm.RealmRepresentation;
+import org.keycloak.representations.idm.UserRepresentation;
 import org.keycloak.services.ErrorResponse;
 import org.keycloak.services.managers.AuthenticationManager;
 import org.keycloak.services.managers.RealmManager;
@@ -1350,16 +1355,79 @@ public class RealmAdminResource {
     public Response partialImport(InputStream requestBody) {
         auth.realm().requireManageRealm();
         try {
+            byte[] importBytes = requestBody.readAllBytes();
+            PartialImportRepresentation importRep = readValue(importBytes, PartialImportRepresentation.class);
+            validatePartialImport(importRep, session, realm, auth);
             return Response.ok(
                     KeycloakModelUtils.runJobInTransactionWithResult(session.getKeycloakSessionFactory(), session.getContext(), kcSession -> {
                         RealmModel realmClone = kcSession.realms().getRealm(realm.getId());
                         AdminEventBuilder adminEventClone = adminEvent.clone(kcSession);
                         // calling a static method to avoid using the wrong instances
-                        return getPartialImportResults(requestBody, kcSession, realmClone, adminEventClone);
+                        return getPartialImportResults(new ByteArrayInputStream(importBytes), kcSession, realmClone, adminEventClone);
                     }, "Partial import in realm " + realm.getName())
             ).build();
+        } catch (IOException e) {
+            throw new BadRequestException("Unable to read the partial import", e);
         } catch (ModelDuplicateException e) {
             throw ErrorResponse.exists(e.getLocalizedMessage());
+        }
+    }
+
+    static void validatePartialImport(PartialImportRepresentation importRep, KeycloakSession session, RealmModel realm,
+            AdminPermissionEvaluator auth) {
+        if (importRep.getGroups() != null) {
+            for (GroupRepresentation group : importRep.getGroups()) {
+                validateGroupImport(group, realm, auth);
+            }
+        }
+        if (importRep.getUsers() != null) {
+            for (UserRepresentation user : importRep.getUsers()) {
+                validateRoleMappings(user.getRealmRoles(), user.getClientRoles(), realm, auth);
+                if (user.getGroups() != null) {
+                    for (String path : user.getGroups()) {
+                        GroupModel group = KeycloakModelUtils.findGroupByPath(session, realm, path);
+                        if (group != null) {
+                            auth.groups().requireManageMembership(group);
+                            GroupUtils.checkAdminGroupRoles(group, auth);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateGroupImport(GroupRepresentation group, RealmModel realm, AdminPermissionEvaluator auth) {
+        validateRoleMappings(group.getRealmRoles(), group.getClientRoles(), realm, auth);
+        if (group.getSubGroups() != null) {
+            for (GroupRepresentation subGroup : group.getSubGroups()) {
+                validateGroupImport(subGroup, realm, auth);
+            }
+        }
+    }
+
+    private static void validateRoleMappings(List<String> realmRoles, Map<String, List<String>> clientRoles,
+            RealmModel realm, AdminPermissionEvaluator auth) {
+        if (realmRoles != null) {
+            for (String roleName : realmRoles) {
+                RoleModel role = realm.getRole(roleName.trim());
+                if (role != null) {
+                    auth.roles().requireMapRole(role);
+                }
+            }
+        }
+        if (clientRoles != null) {
+            for (Map.Entry<String, List<String>> entry : clientRoles.entrySet()) {
+                ClientModel client = realm.getClientByClientId(entry.getKey());
+                if (client == null) {
+                    continue;
+                }
+                for (String roleName : entry.getValue()) {
+                    RoleModel role = client.getRole(roleName.trim());
+                    if (role != null) {
+                        auth.roles().requireMapRole(role);
+                    }
+                }
+            }
         }
     }
 
